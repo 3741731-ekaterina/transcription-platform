@@ -20,7 +20,7 @@ from pathlib import Path
 import aiofiles
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from config import settings
@@ -57,10 +57,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Раздаём статику из папки frontend/
-FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
-if FRONTEND_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+# Ищем frontend/index.html — работает и локально, и на Vercel
+# Проверяем несколько возможных путей
+_POSSIBLE_FRONTEND_DIRS = [
+    Path(__file__).parent.parent / "frontend",   # локально: backend/../frontend
+    Path(__file__).parent / ".." / "frontend",   # на Vercel: api/../frontend
+    Path("/var/task/frontend"),                   # Vercel Lambda root
+]
+FRONTEND_DIR = next(
+    (p for p in _POSSIBLE_FRONTEND_DIRS if (p / "index.html").exists()),
+    Path(__file__).parent.parent / "frontend",   # fallback
+)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Роуты
@@ -71,7 +78,7 @@ async def serve_frontend():
     """Отдаёт веб-интерфейс (index.html)."""
     index_path = FRONTEND_DIR / "index.html"
     if index_path.exists():
-        return FileResponse(str(index_path))
+        return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
     return JSONResponse(
         {"message": "Transcription Platform API", "docs": "/docs"},
         status_code=200,
