@@ -1,0 +1,25 @@
+# Секреты — НИКОГДА не пушить
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+venv/
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Временные файлы платформы
+/tmp/transcription_platform/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Vercel
+.vercel/

@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Транскрипция аудио и видео</title>
+
+  <!-- Tailwind CSS через CDN — не нужен Node.js или сборка -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    /* Плавное появление секций */
+    .fade-in {
+      animation: fadeIn 0.4s ease-in-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Зона drag & drop — подсветка при наведении файла */
+    .drop-zone.drag-over {
+      border-color: #6366f1;
+      background-color: #eef2ff;
+    }
+
+    /* Анимация спиннера */
+    .spinner {
+      border: 3px solid #e5e7eb;
+      border-top-color: #6366f1;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Красивый скролл для текстового блока */
+    .transcript-text {
+      max-height: 420px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #c7d2fe #f5f5f5;
+    }
+  </style>
+</head>
+
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800">
+
+  <!-- ── Шапка ─────────────────────────────────────────────────────────── -->
+  <header class="bg-white border-b border-gray-200 shadow-sm">
+    <div class="max-w-3xl mx-auto px-4 py-4 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-lg font-bold">
+        ✦
+      </div>
+      <div>
+        <h1 class="text-lg font-bold text-gray-900 leading-tight">Transcribe</h1>
+        <p class="text-xs text-gray-500">Транскрипция аудио и видео с помощью AI</p>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Основной контент ───────────────────────────────────────────────── -->
+  <main class="max-w-3xl mx-auto px-4 py-8 space-y-6">
+
+    <!-- ── Карточка загрузки ─────────────────────────────────────────── -->
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+
+      <!-- Зона Drag & Drop -->
+      <div
+        id="dropZone"
+        class="drop-zone border-2 border-dashed border-gray-300 rounded-xl p-10 text-center cursor-pointer transition-all duration-200 hover:border-indigo-400 hover:bg-indigo-50"
+        onclick="document.getElementById('fileInput').click()"
+      >
+        <div class="text-4xl mb-3">🎙️</div>
+        <p class="text-gray-700 font-medium mb-1">Перетащи файл сюда или нажми для выбора</p>
+        <p class="text-sm text-gray-400">
+          Аудио: MP3, M4A, WAV, OGG, OPUS, FLAC<br>
+          Видео: MP4, MOV, AVI, MKV, WebM<br>
+          Максимум 500 МБ
+        </p>
+        <input
+          id="fileInput"
+          type="file"
+          class="hidden"
+          accept=".mp3,.m4a,.wav,.ogg,.opus,.flac,.webm,.mp4,.mov,.avi,.mkv,.mpga"
+          onchange="handleFileSelect(this)"
+        />
+      </div>
+
+      <!-- Выбранный файл (скрыт по умолчанию) -->
+      <div id="selectedFile" class="hidden mt-4 flex items-center gap-3 p-3 bg-indigo-50 rounded-xl border border-indigo-100">
+        <div class="text-2xl" id="fileIcon">📄</div>
+        <div class="flex-1 min-w-0">
+          <p id="fileName" class="font-medium text-gray-900 truncate"></p>
+          <p id="fileSize" class="text-xs text-gray-500"></p>
+        </div>
+        <button
+          onclick="clearFile()"
+          class="text-gray-400 hover:text-red-500 transition-colors text-xl leading-none"
+          title="Удалить"
+        >×</button>
+      </div>
+
+      <!-- Настройки -->
+      <div class="mt-5 grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Язык аудио</label>
+          <select
+            id="language"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white"
+          >
+            <option value="ru" selected>🇷🇺 Русский</option>
+            <option value="en">🇬🇧 English</option>
+            <option value="de">🇩🇪 Deutsch</option>
+            <option value="fr">🇫🇷 Français</option>
+            <option value="es">🇪🇸 Español</option>
+            <option value="uk">🇺🇦 Українська</option>
+            <option value="kk">🇰🇿 Қазақша</option>
+          </select>
+        </div>
+        <div class="space-y-2 pt-1">
+          <label class="flex items-center gap-2 cursor-pointer group">
+            <input type="checkbox" id="withTimestamps" checked class="w-4 h-4 accent-indigo-600" />
+            <span class="text-sm text-gray-700 group-hover:text-gray-900">Таймкоды</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer group">
+            <input type="checkbox" id="withSummary" checked class="w-4 h-4 accent-indigo-600" />
+            <span class="text-sm text-gray-700 group-hover:text-gray-900">Краткое содержание</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Кнопка запуска -->
+      <button
+        id="submitBtn"
+        onclick="startTranscription()"
+        disabled
+        class="mt-5 w-full py-3 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-all duration-200 text-sm"
+      >
+        Транскрибировать
+      </button>
+    </div>
+
+    <!-- ── Состояние: Обработка ──────────────────────────────────────── -->
+    <div id="processingBlock" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-gray-200 p-8 text-center">
+      <div class="spinner mx-auto mb-4"></div>
+      <p class="font-semibold text-gray-800 text-base">Обрабатываю файл...</p>
+      <p id="processingStatus" class="text-sm text-gray-500 mt-1">Отправляю в Whisper API</p>
+      <p class="text-xs text-gray-400 mt-3">
+        Длинные файлы могут обрабатываться несколько минут. Не закрывай страницу.
+      </p>
+    </div>
+
+    <!-- ── Ошибка ──────────────────────────────────────────────────────── -->
+    <div id="errorBlock" class="hidden fade-in bg-red-50 border border-red-200 rounded-2xl p-5">
+      <div class="flex items-start gap-3">
+        <span class="text-2xl">⚠️</span>
+        <div>
+          <p class="font-semibold text-red-800">Произошла ошибка</p>
+          <p id="errorText" class="text-sm text-red-700 mt-1"></p>
+        </div>
+      </div>
+      <button
+        onclick="resetToUpload()"
+        class="mt-4 text-sm text-red-600 hover:text-red-800 font-medium underline"
+      >
+        Попробовать ещё раз
+      </button>
+    </div>
+
+    <!-- ── Результат ─────────────────────────────────────────────────── -->
+    <div id="resultBlock" class="hidden fade-in space-y-4">
+
+      <!-- Мета-информация -->
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 px-5 py-4 flex flex-wrap gap-4 text-sm text-gray-600">
+        <span>📁 <span id="resultFilename" class="font-medium text-gray-900"></span></span>
+        <span>⏱ <span id="resultDuration" class="font-medium text-gray-900"></span></span>
+        <span>🌐 <span id="resultLanguage" class="font-medium text-gray-900"></span></span>
+      </div>
+
+      <!-- Краткое содержание -->
+      <div id="summaryBlock" class="hidden bg-indigo-50 border border-indigo-100 rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-semibold text-indigo-900 text-sm uppercase tracking-wide">
+            💡 Краткое содержание
+          </h2>
+          <button
+            onclick="downloadText(document.getElementById('summaryText').textContent, 'summary.txt')"
+            class="text-xs text-indigo-500 hover:text-indigo-700 font-medium"
+          >
+            Скачать .txt
+          </button>
+        </div>
+        <p id="summaryText" class="text-gray-800 text-sm leading-relaxed"></p>
+      </div>
+
+      <!-- Транскрипция с таймкодами -->
+      <div id="timestampsBlock" class="hidden bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold text-gray-800 text-sm uppercase tracking-wide">
+            🕐 Транскрипция с таймкодами
+          </h2>
+          <button
+            id="downloadTimestampsBtn"
+            onclick="downloadTimestampsTxt()"
+            class="text-xs text-indigo-500 hover:text-indigo-700 font-medium"
+          >
+            Скачать .txt
+          </button>
+        </div>
+        <div id="segmentsList" class="transcript-text space-y-1 text-sm text-gray-700"></div>
+      </div>
+
+      <!-- Полный текст -->
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold text-gray-800 text-sm uppercase tracking-wide">
+            📝 Полная транскрипция
+          </h2>
+          <button
+            id="downloadTextBtn"
+            onclick="downloadTextFile()"
+            class="text-xs text-indigo-500 hover:text-indigo-700 font-medium"
+          >
+            Скачать .txt
+          </button>
+        </div>
+        <div class="transcript-text">
+          <p id="fullText" class="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap"></p>
+        </div>
+      </div>
+
+      <!-- Кнопки действий -->
+      <div class="flex gap-3">
+        <button
+          onclick="resetToUpload()"
+          class="flex-1 py-2.5 px-4 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          ← Загрузить новый файл
+        </button>
+        <button
+          onclick="downloadAllTxt()"
+          class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors"
+        >
+          Скачать всё (.txt)
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ── Футер ─────────────────────────────────────────────────────────── -->
+  <footer class="max-w-3xl mx-auto px-4 py-6 text-center text-xs text-gray-400">
+    Whisper API + GPT-4o-mini · Файлы удаляются сразу после обработки
+  </footer>
+
+
+  <!-- ── JavaScript ────────────────────────────────────────────────────── -->
+  <script>
+    // ── Состояние ────────────────────────────────────────────────────────
+    let selectedFile = null;
+    let lastResult = null;  // храним последний результат для скачивания
+
+    // Иконки по типу файла
+    const FILE_ICONS = {
+      mp3: '🎵', m4a: '🎵', wav: '🎵', ogg: '🎵', flac: '🎵', opus: '🎵',
+      mp4: '🎬', mov: '🎬', avi: '🎬', mkv: '🎬', webm: '🎬',
+    };
+
+
+    // ── Выбор файла ──────────────────────────────────────────────────────
+
+    function handleFileSelect(input) {
+      const file = input.files[0];
+      if (!file) return;
+      setFile(file);
+    }
+
+    function setFile(file) {
+      selectedFile = file;
+      const ext = file.name.split('.').pop().toLowerCase();
+
+      document.getElementById('selectedFile').classList.remove('hidden');
+      document.getElementById('fileName').textContent = file.name;
+      document.getElementById('fileSize').textContent = formatFileSize(file.size);
+      document.getElementById('fileIcon').textContent = FILE_ICONS[ext] || '📄';
+      document.getElementById('submitBtn').disabled = false;
+
+      // Скрываем зону drag & drop (визуально — меньше перегруженность)
+      document.getElementById('dropZone').classList.add('hidden');
+    }
+
+    function clearFile() {
+      selectedFile = null;
+      document.getElementById('fileInput').value = '';
+      document.getElementById('selectedFile').classList.add('hidden');
+      document.getElementById('dropZone').classList.remove('hidden');
+      document.getElementById('submitBtn').disabled = true;
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+      return (bytes / 1024 / 1024).toFixed(1) + ' МБ';
+    }
+
+
+    // ── Drag & Drop ──────────────────────────────────────────────────────
+
+    const dropZone = document.getElementById('dropZone');
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-over');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file) setFile(file);
+    });
+
+
+    // ── Запуск транскрипции ──────────────────────────────────────────────
+
+    async function startTranscription() {
+      if (!selectedFile) return;
+
+      showProcessing();
+
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('language', document.getElementById('language').value);
+      formData.append('with_summary', document.getElementById('withSummary').checked);
+      formData.append('with_timestamps', document.getElementById('withTimestamps').checked);
+
+      try {
+        updateStatus('Загружаю файл...');
+
+        const response = await fetch('/api/transcribe', {
+          method: 'POST',
+          body: formData,
+        });
+
+        updateStatus('Получаю результат...');
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.detail || `Ошибка сервера: ${response.status}`);
+        }
+
+        showResult(data);
+
+      } catch (err) {
+        showError(err.message || 'Неизвестная ошибка. Попробуйте ещё раз.');
+      }
+    }
+
+
+    // ── Отображение состояний ─────────────────────────────────────────────
+
+    function hideAll() {
+      ['processingBlock', 'errorBlock', 'resultBlock'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+    }
+
+    function showProcessing() {
+      hideAll();
+      document.getElementById('submitBtn').disabled = true;
+      document.getElementById('processingBlock').classList.remove('hidden');
+    }
+
+    function updateStatus(text) {
+      document.getElementById('processingStatus').textContent = text;
+    }
+
+    function showError(message) {
+      hideAll();
+      document.getElementById('errorText').textContent = message;
+      document.getElementById('errorBlock').classList.remove('hidden');
+      document.getElementById('submitBtn').disabled = false;
+    }
+
+    function showResult(data) {
+      hideAll();
+      lastResult = data;
+
+      // Мета
+      document.getElementById('resultFilename').textContent = data.filename;
+      document.getElementById('resultDuration').textContent = formatDuration(data.duration_seconds);
+      document.getElementById('resultLanguage').textContent = data.language?.toUpperCase() || '—';
+
+      // Краткое содержание
+      if (data.summary) {
+        document.getElementById('summaryText').textContent = data.summary;
+        document.getElementById('summaryBlock').classList.remove('hidden');
+      }
+
+      // Таймкоды
+      if (data.segments && data.segments.length > 0) {
+        const list = document.getElementById('segmentsList');
+        list.innerHTML = '';
+        data.segments.forEach(seg => {
+          const div = document.createElement('div');
+          div.className = 'flex gap-2 py-0.5 hover:bg-gray-50 rounded px-1';
+          div.innerHTML = `
+            <span class="text-indigo-500 font-mono text-xs mt-0.5 shrink-0 w-12">
+              ${formatSeconds(seg.start)}
+            </span>
+            <span>${escapeHtml(seg.text)}</span>
+          `;
+          list.appendChild(div);
+        });
+        document.getElementById('timestampsBlock').classList.remove('hidden');
+      }
+
+      // Полный текст
+      document.getElementById('fullText').textContent = data.text;
+
+      document.getElementById('resultBlock').classList.remove('hidden');
+
+      // Прокручиваем к результату
+      document.getElementById('resultBlock').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function resetToUpload() {
+      hideAll();
+      clearFile();
+      lastResult = null;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+
+    // ── Скачивание файлов ────────────────────────────────────────────────
+
+    function downloadText(content, filename) {
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadTextFile() {
+      if (!lastResult) return;
+      const name = lastResult.filename.replace(/\.[^.]+$/, '');
+      downloadText(lastResult.text, `${name}_transcript.txt`);
+    }
+
+    function downloadTimestampsTxt() {
+      if (!lastResult || !lastResult.segments) return;
+      const lines = lastResult.segments.map(
+        seg => `[${formatSeconds(seg.start)}] ${seg.text.trim()}`
+      ).join('\n');
+      const name = lastResult.filename.replace(/\.[^.]+$/, '');
+      downloadText(lines, `${name}_timestamps.txt`);
+    }
+
+    function downloadAllTxt() {
+      if (!lastResult) return;
+
+      const name = lastResult.filename.replace(/\.[^.]+$/, '');
+      const parts = [];
+
+      if (lastResult.summary) {
+        parts.push('═══════════════════════════════════');
+        parts.push('КРАТКОЕ СОДЕРЖАНИЕ');
+        parts.push('═══════════════════════════════════');
+        parts.push(lastResult.summary);
+        parts.push('');
+      }
+
+      if (lastResult.segments && lastResult.segments.length > 0) {
+        parts.push('═══════════════════════════════════');
+        parts.push('ТРАНСКРИПЦИЯ С ТАЙМКОДАМИ');
+        parts.push('═══════════════════════════════════');
+        lastResult.segments.forEach(seg => {
+          parts.push(`[${formatSeconds(seg.start)}] ${seg.text.trim()}`);
+        });
+        parts.push('');
+      }
+
+      parts.push('═══════════════════════════════════');
+      parts.push('ПОЛНЫЙ ТЕКСТ');
+      parts.push('═══════════════════════════════════');
+      parts.push(lastResult.text);
+
+      downloadText(parts.join('\n'), `${name}_full.txt`);
+    }
+
+
+    // ── Вспомогательные функции ──────────────────────────────────────────
+
+    function formatDuration(seconds) {
+      if (!seconds) return '—';
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = Math.floor(seconds % 60);
+      if (h > 0) return `${h}ч ${m}м ${s}с`;
+      if (m > 0) return `${m}м ${s}с`;
+      return `${s}с`;
+    }
+
+    function formatSeconds(seconds) {
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = Math.floor(seconds % 60);
+      if (h > 0) return `${pad(h)}:${pad(m)}:${pad(s)}`;
+      return `${pad(m)}:${pad(s)}`;
+    }
+
+    function pad(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function escapeHtml(text) {
+      return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+  </script>
+</body>
+</html>
