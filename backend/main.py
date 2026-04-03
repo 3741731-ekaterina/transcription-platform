@@ -60,9 +60,9 @@ app.add_middleware(
 # Ищем frontend/index.html — работает и локально, и на Vercel
 # Проверяем несколько возможных путей
 _POSSIBLE_FRONTEND_DIRS = [
-    Path(__file__).parent.parent / "frontend",   # локально: backend/../frontend
-    Path(__file__).parent / ".." / "frontend",   # на Vercel: api/../frontend
     Path("/var/task/frontend"),                   # Vercel Lambda root
+    Path(__file__).parent.parent / "frontend",   # локально: backend/../frontend
+    Path(__file__).parent / ".." / "frontend",   # альтернативный путь
 ]
 FRONTEND_DIR = next(
     (p for p in _POSSIBLE_FRONTEND_DIRS if (p / "index.html").exists()),
